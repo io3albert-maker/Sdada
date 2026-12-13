@@ -39,13 +39,62 @@ jobs:
           BUILD_DIR=$(dirname "$MAKEFILE_PATH")
           cd "$BUILD_DIR"
 
+          # ساخت خودکار mach_excServer.h و mach_excServer.c و استاب‌های کمکی
+          if [ ! -f Hook/mach_excServer.h ]; then
+            MAC_SDK=$(xcrun --sdk macosx --show-sdk-path)
+            IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+            DEFS_SRC=$(find "$IOS_SDK" "$MAC_SDK" -name "mach_exc.defs" 2>/dev/null | head -n 1)
+            python3 - "$DEFS_SRC" "Hook/mach_exc_clean.defs" << 'PYEOF'
+          import sys, re
+          src, dst = sys.argv[1], sys.argv[2]
+          txt = open(src).read()
+          m = re.search(r'(routine\s+mach_exception_raise_state_identity\b[^;]*;)', txt, re.S)
+          if m:
+              txt = txt[:m.end()] + "\n"
+          opens = len(re.findall(r'^\s*#\s*if(n?def)?\b', txt, re.M))
+          closes = len(re.findall(r'^\s*#\s*endif\b', txt, re.M))
+          if opens > closes:
+              txt += "\n#endif" * (opens - closes) + "\n"
+          open(dst, "w").write(txt)
+          PYEOF
+            (
+              cd Hook
+              SDKROOT="$MAC_SDK" xcrun --sdk macosx mig -arch arm64 \
+                -I"$MAC_SDK/usr/include" \
+                -header mach_exc.h \
+                -user mach_excUser.c \
+                -sheader mach_excServer.h \
+                -server mach_excServer.c \
+                mach_exc_clean.defs
+              rm -f mach_exc_clean.defs mach_excUser.c
+            )
+            python3 - << 'PYEOF'
+          import re
+          hdr = open("Hook/mach_excServer.h").read()
+          hook_src = open("Hook/hook.c").read()
+          stubs = ['#include "mach_excServer.h"\n']
+          for m in re.finditer(r'kern_return_t\s+(catch_mach_exception_\w+)\s*\(([^;]*)\)\s*;', hdr, re.S):
+              fn, args = m.group(1), m.group(2)
+              if not re.search(r'\b' + re.escape(fn) + r'\b\s*\([^{;]*\)\s*\{', hook_src, re.S):
+                  stubs.append(f'__attribute__((weak)) kern_return_t {fn}({args}) {{ return KERN_FAILURE; }}\n')
+          open("Hook/mach_exc_stubs.c", "w").write("\n".join(stubs))
+          PYEOF
+          fi
+
           tr -d '\r' < Makefile > Makefile.tmp && mv Makefile.tmp Makefile
           sed -i '' "s|/var/mobile/theos|$THEOS|g" Makefile
           sed -i '' "s|/opt/theos|$THEOS|g" Makefile
           sed -i '' 's|Source/Hook/|Hook/|g' Makefile
 
-          # تعریف خودکار PT_DENY_ATTACH برای سازگاری با Xcode iOS SDK
-          awk '/tweak\.mk/{print "ADDITIONAL_CFLAGS += -DPT_DENY_ATTACH=31\nADDITIONAL_OBJCFLAGS += -DPT_DENY_ATTACH=31\nADDITIONAL_CCFLAGS += -DPT_DENY_ATTACH=31\nADDITIONAL_OBJCCFLAGS += -DPT_DENY_ATTACH=31"}1' Makefile > Makefile.tmp && mv Makefile.tmp Makefile
+          EXTRA_FILES=""
+          if [ -f Hook/mach_excServer.c ] && ! grep -q "mach_excServer.c" Makefile; then
+            EXTRA_FILES="$EXTRA_FILES Hook/mach_excServer.c"
+          fi
+          if [ -f Hook/mach_exc_stubs.c ] && ! grep -q "mach_exc_stubs.c" Makefile; then
+            EXTRA_FILES="$EXTRA_FILES Hook/mach_exc_stubs.c"
+          fi
+
+          awk -v extra="$EXTRA_FILES" '/tweak\.mk/{if (extra != "") print "$(strip $(TWEAK_NAME))_FILES +=" extra; print "ADDITIONAL_CFLAGS += -DPT_DENY_ATTACH=31 -IHook"; print "ADDITIONAL_OBJCFLAGS += -DPT_DENY_ATTACH=31 -IHook"; print "ADDITIONAL_CCFLAGS += -DPT_DENY_ATTACH=31 -IHook"; print "ADDITIONAL_OBJCCFLAGS += -DPT_DENY_ATTACH=31 -IHook"}1' Makefile > Makefile.tmp && mv Makefile.tmp Makefile
 
           make THEOS="$THEOS" FINALPACKAGE=1
 
