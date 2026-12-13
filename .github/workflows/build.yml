@@ -16,8 +16,8 @@ jobs:
       - name: Setup Theos and Xcode SDK
         run: |
           brew install ldid
-          git clone --recursive https://github.com/theos/theos.git $HOME/theos
-          mkdir -p $HOME/theos/sdks
+          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/sdks"
           SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
           ln -s "$SDK_PATH" "$HOME/theos/sdks/$(basename "$SDK_PATH")"
 
@@ -26,8 +26,9 @@ jobs:
           THEOS: ${{ runner.home }}/theos
         run: |
           for z in *.zip; do
-            [ -f "$z" ] && unzip -o "$z" -x "__MACOSX/*" "*/._*"
+            [ -f "$z" ] && unzip -o "$z"
           done
+          rm -rf __MACOSX
 
           MAKEFILE_PATH=$(find . -maxdepth 4 -name "Makefile" -not -path "*/__MACOSX/*" | head -n 1)
           if [ -z "$MAKEFILE_PATH" ]; then
@@ -38,10 +39,13 @@ jobs:
           BUILD_DIR=$(dirname "$MAKEFILE_PATH")
           cd "$BUILD_DIR"
 
-          # اصلاح خودکار مسیر اشتباه Hook در Makefile
+          # اصلاح فرمت خطوط و تغییر مسیر ثابت جیلبریک به مسیر Theos گیت‌هاب
+          tr -d '\r' < Makefile > Makefile.tmp && mv Makefile.tmp Makefile
+          sed -i '' "s|/var/mobile/theos|$THEOS|g" Makefile
+          sed -i '' "s|/opt/theos|$THEOS|g" Makefile
           sed -i '' 's|Source/Hook/|Hook/|g' Makefile
 
-          make FINALPACKAGE=1
+          make THEOS="$THEOS" FINALPACKAGE=1
 
           mkdir -p "$GITHUB_WORKSPACE/dist"
           find .theos/obj -name "*.dylib" -exec cp {} "$GITHUB_WORKSPACE/dist/" \;
@@ -52,3 +56,4 @@ jobs:
         with:
           name: Brazilix-Dylib
           path: dist/*.dylib
+          if-no-files-found: error
