@@ -44,6 +44,9 @@ jobs:
           sed -i '' "s|/opt/theos|$THEOS|g" Makefile
           sed -i '' 's|Source/Hook/|Hook/|g' Makefile
 
+          # تعریف خودکار PT_DENY_ATTACH برای سازگاری با Xcode iOS SDK
+          awk '/tweak\.mk/{print "ADDITIONAL_CFLAGS += -DPT_DENY_ATTACH=31\nADDITIONAL_OBJCFLAGS += -DPT_DENY_ATTACH=31\nADDITIONAL_CCFLAGS += -DPT_DENY_ATTACH=31\nADDITIONAL_OBJCCFLAGS += -DPT_DENY_ATTACH=31"}1' Makefile > Makefile.tmp && mv Makefile.tmp Makefile
+
           make THEOS="$THEOS" FINALPACKAGE=1
 
           mkdir -p "$GITHUB_WORKSPACE/dist"
