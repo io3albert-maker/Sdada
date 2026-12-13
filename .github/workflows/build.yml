@@ -1,0 +1,54 @@
+name: Build Brazilix Dylib
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Theos and Xcode SDK
+        run: |
+          brew install ldid
+          git clone --recursive https://github.com/theos/theos.git $HOME/theos
+          mkdir -p $HOME/theos/sdks
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          ln -s "$SDK_PATH" "$HOME/theos/sdks/$(basename "$SDK_PATH")"
+
+      - name: Unzip and Compile Dylib
+        env:
+          THEOS: ${{ runner.home }}/theos
+        run: |
+          for z in *.zip; do
+            [ -f "$z" ] && unzip -o "$z" -x "__MACOSX/*" "*/._*"
+          done
+
+          MAKEFILE_PATH=$(find . -maxdepth 4 -name "Makefile" -not -path "*/__MACOSX/*" | head -n 1)
+          if [ -z "$MAKEFILE_PATH" ]; then
+            echo "Error: Makefile not found!"
+            exit 1
+          fi
+
+          BUILD_DIR=$(dirname "$MAKEFILE_PATH")
+          cd "$BUILD_DIR"
+
+          # اصلاح خودکار مسیر اشتباه Hook در Makefile
+          sed -i '' 's|Source/Hook/|Hook/|g' Makefile
+
+          make FINALPACKAGE=1
+
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          find .theos/obj -name "*.dylib" -exec cp {} "$GITHUB_WORKSPACE/dist/" \;
+          ls -la "$GITHUB_WORKSPACE/dist"
+
+      - name: Upload Dylib Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Brazilix-Dylib
+          path: dist/*.dylib
