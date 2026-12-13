@@ -22,9 +22,9 @@ jobs:
           ln -s "$SDK_PATH" "$HOME/theos/sdks/$(basename "$SDK_PATH")"
 
       - name: Unzip and Compile Dylib
-        env:
-          THEOS: ${{ runner.home }}/theos
         run: |
+          export THEOS="$HOME/theos"
+
           for z in *.zip; do
             [ -f "$z" ] && unzip -o "$z"
           done
@@ -39,7 +39,6 @@ jobs:
           BUILD_DIR=$(dirname "$MAKEFILE_PATH")
           cd "$BUILD_DIR"
 
-          # اصلاح فرمت خطوط و تغییر مسیر ثابت جیلبریک به مسیر Theos گیت‌هاب
           tr -d '\r' < Makefile > Makefile.tmp && mv Makefile.tmp Makefile
           sed -i '' "s|/var/mobile/theos|$THEOS|g" Makefile
           sed -i '' "s|/opt/theos|$THEOS|g" Makefile
